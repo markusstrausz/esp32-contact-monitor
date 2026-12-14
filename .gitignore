@@ -11,6 +11,6 @@ data/config.json.*
 data/config.xml
 data/config.xml.*
 data/*.pem
-Gehäuse/
+/Gehäuse/
 *.docx
 Status DefriMailers.pdf

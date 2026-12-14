@@ -138,6 +138,13 @@ Die manuell gesetzte Uhr ist keine dauerhaft gespeicherte Echtzeituhr und muss n
 
 Die Web- und Versandlogik ist modular auf `WebUI`, `WebCert`, `WebHttp`, `WebTemplates` und `WebWorkers` aufgeteilt. Die Build-Umgebungen stehen in [`platformio.ini`](platformio.ini), die C3-Partitionen in [`partitions_ota.csv`](partitions_ota.csv). Unter `test/host` liegen Host-Tests und Arduino-Stubs, unter `scripts` die lokalen Test-Runner.
 
+## Hardware, Schaltplan & Gehäuse
+
+Im Ordner [`hardware/`](hardware) liegen die Fertigungs- und Gehäusedateien für das ESP32-C3-SuperMini-Board:
+
+- **Platine & Schaltplan (EasyEDA):** [`hardware/EasyEDA/`](hardware/EasyEDA) enthält Schaltplan (`SCH_ESP32-C3-Super-Mini-Board_2026-12-14.json`) und PCB-Layout (`PCB_PCB_ESP32-C3-Super-Mini-Board_2026-12-14.json`) inkl. Eingangsbeschaltung (`IN1`, `IN2`, `IN3`), Ausgang (`OUT`) und Step-Down-Versorgung.
+- **3D-Gehäuse:** [`hardware/Gehäuse/`](hardware/Gehäuse) enthält druckfertige STL-Dateien (`Gehäuse.stl`, `Oberteil.stl`, `Unterteil.stl`, `Deckel.stl`, `Boden.stl`) sowie die DesignSpark-Mechanical-Quelldateien (`Gehäuse.rsdocx`, `Gehäuse2.rsdocx`).
+
 ## Programmablauf
 
 ### Start und laufender Betrieb
