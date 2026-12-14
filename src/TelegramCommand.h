@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum class TelegramBotCommand { None, Photo, Status, Help };
+enum class TelegramBotCommand { None, Photo, Status, Temperature, Help };
 
 struct TelegramPollResult {
   bool ok = false;
@@ -65,6 +65,12 @@ inline TelegramBotCommand classifyTelegramCommand(const char *raw) {
   }
   if (strcmp(buf, "/status") == 0 || strcmp(buf, "status") == 0) {
     return TelegramBotCommand::Status;
+  }
+  if (strcmp(buf, "/temp") == 0 || strcmp(buf, "temp") == 0 ||
+      strcmp(buf, "/temperatur") == 0 || strcmp(buf, "temperatur") == 0 ||
+      strcmp(buf, "/temperature") == 0 || strcmp(buf, "temperature") == 0 ||
+      strcmp(buf, "get temp") == 0 || strcmp(buf, "/t") == 0) {
+    return TelegramBotCommand::Temperature;
   }
   if (strcmp(buf, "/start") == 0 || strcmp(buf, "/help") == 0 ||
       strcmp(buf, "help") == 0 || strcmp(buf, "/hilfe") == 0 ||

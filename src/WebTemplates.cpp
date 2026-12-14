@@ -240,7 +240,7 @@ const char kMainHtml[] = R"rawliteral(
   .sdot.warn { background:var(--warn); box-shadow:0 0 8px var(--warn); }
 
   /* Telemetry Gauges & Matrix */
-  .kpi-grid { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:14px; margin-bottom:18px; }
+  .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(215px,1fr)); gap:14px; margin-bottom:18px; }
   .kpi {
     background:var(--card); backdrop-filter:blur(12px); border:1px solid var(--border); border-radius:16px; padding:16px;
     display:flex; align-items:center; gap:14px; box-shadow:0 10px 28px rgba(0,0,0,0.28);
@@ -516,7 +516,11 @@ var TWIN_ICONS = {
         '<line x1="11" y1="-24" x2="17" y2="-24" stroke="rgba(255,255,255,0.35)" stroke-width="1.5"/>' +
         '<line x1="11" y1="-12" x2="17" y2="-12" stroke="rgba(255,255,255,0.35)" stroke-width="1.5"/>' +
         '<line x1="11" y1="0" x2="17" y2="0" stroke="rgba(255,255,255,0.35)" stroke-width="1.5"/>' +
-        '<circle class="twin-wave" cx="0" cy="0" r="42" stroke="#ef4444" stroke-width="2"/>'
+        '<circle class="twin-wave" cx="0" cy="0" r="42" stroke="#ef4444" stroke-width="2"/>',
+  water: '<path class="twin-fill" d="M0 -42 C18 -16 30 0 30 16 A30 30 0 0 1 -30 16 C-30 0 -18 -16 0 -42 Z" fill="rgba(56,189,248,0.12)" stroke="#38bdf8" stroke-width="2.5" stroke-linejoin="round"/>' +
+         '<path class="twin-stroke" d="M-14 14 A15 15 0 0 0 0 31" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round"/>' +
+         '<circle class="twin-dot" cx="12" cy="18" r="3" fill="#10b981"/>' +
+         '<circle class="twin-wave" cx="0" cy="8" r="40" stroke="#ef4444" stroke-width="2"/>'
 };
 function renderTwinIcon(id, sym) {
   var el = document.getElementById(id);
@@ -533,6 +537,59 @@ function setArc(id, pct, color) {
   var c = Math.max(0, Math.min(100, pct));
   el.style.strokeDashoffset = (157 - (157 * c / 100)).toFixed(1);
   if (color) el.style.stroke = color;
+}
+function renderTempUi(j) {
+  var name = j.temp_name || 'Temperatur';
+  var lblEl = document.getElementById('temp_kpi_lbl');
+  if (lblEl) lblEl.innerText = name;
+  var tileLbl = document.getElementById('temp_tile_lbl');
+  if (tileLbl) tileLbl.innerText = name + ' (DS18B20)';
+  var valEl = document.getElementById('g_temp_val');
+  var stEl = document.getElementById('temp_kpi_state');
+  var subEl = document.getElementById('temp_kpi_sub');
+  var tileSt = document.getElementById('temp_tile_state');
+  var ioLive = document.getElementById('io_temp_live');
+  if (!j.temp_enabled) {
+    setArc('g_temp_arc', 0, '#475569');
+    if (valEl) valEl.innerText = '--';
+    if (stEl) stEl.innerText = 'Deaktiviert';
+    if (subEl) subEl.innerText = 'DS18B20 in I/O aktivieren';
+    if (tileSt) tileSt.innerText = 'Deaktiviert';
+    if (ioLive) ioLive.innerText = 'Deaktiviert';
+    return;
+  }
+  var hasVal = !!j.temp_valid && j.temp_c !== null && j.temp_c !== undefined;
+  var tempVal = hasVal ? Number(j.temp_c) : null;
+  var st = j.temp_state || 'init';
+  var col = (st === 'low_alarm' || st === 'high_alarm' || st === 'error')
+    ? '#ef4444' : ((st === 'low_pending' || st === 'high_pending' || st === 'init') ? '#f59e0b' : '#10b981');
+  var pct = hasVal ? Math.max(5, Math.min(100, Math.round((tempVal + 10) * 2))) : 10;
+  setArc('g_temp_arc', pct, col);
+  if (valEl) valEl.innerText = hasVal ? (tempVal.toFixed(1) + '°') : '--';
+  var stateTxt = (hasVal ? (tempVal.toFixed(1) + ' °C · ') : '') + (j.temp_state_label || 'Warte...');
+  var limParts = [];
+  if (j.temp_low_enabled) limParts.push('Min ' + Number(j.temp_low_c).toFixed(1) + '°C');
+  if (j.temp_high_enabled) limParts.push('Max ' + Number(j.temp_high_c).toFixed(1) + '°C');
+  var limTxt = limParts.length ? limParts.join(' · ') : 'Nur Messung (GPIO ' + j.temp_pin + ')';
+  if (stEl) stEl.innerText = stateTxt;
+  if (subEl) subEl.innerText = limTxt;
+  if (tileSt) tileSt.innerText = stateTxt + ' · GPIO ' + j.temp_pin;
+  if (ioLive) ioLive.innerText = stateTxt;
+}
+function refreshTemperature(showPopup) {
+  apiFetch('/temperature?refresh=1&t=' + Date.now())
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(j => {
+      renderTempUi(j);
+      if (showPopup) {
+        var msg = !j.temp_enabled ? 'Temperatursensor (DS18B20) ist deaktiviert.' :
+          ((j.temp_name || 'Temperatur') + ': ' +
+           (j.temp_valid && j.temp_c !== null ? Number(j.temp_c).toFixed(1) + ' °C · ' : '') +
+           (j.temp_state_label || ''));
+        showToast(msg);
+      }
+    })
+    .catch(e => { if (e && e.message !== '401' && showPopup) showModal('Temperaturabfrage fehlgeschlagen: ' + e); });
 }
 var statusLoading = false, mailPolling = false, statusFailCount = 0;
 function updateStatus() {
@@ -616,13 +673,15 @@ function updateStatus() {
       var doorOpen = !!j.io_set_active;
       var winOpen = !!j.io_in3_active;
       var outOn = !!j.io_out_active;
-      var anyAlarm = doorOpen || winOpen || outOn;
+      var tempAlarm = !!j.temp_enabled && (j.temp_state === 'low_alarm' || j.temp_state === 'high_alarm');
+      var anyAlarm = doorOpen || winOpen || outOn || tempAlarm;
       stg.classList.toggle('in2-open', doorOpen);
       stg.classList.toggle('in3-open', winOpen);
       stg.classList.toggle('out-on', outOn);
       hdrLogo.classList.toggle('alarm', anyAlarm);
       secBan.classList.toggle('alarm', anyAlarm);
-      secBan.innerText = anyAlarm ? 'ALARM · KONTAKT / AUSGANG AKTIV' : 'SYSTEM GESICHERT · ALLE KONTAKTE RUHIG';
+      secBan.innerText = anyAlarm ? 'ALARM · KONTAKT / TEMPERATUR / AUSGANG AKTIV' : 'SYSTEM GESICHERT · ALLE KONTAKTE RUHIG';
+      renderTempUi(j);
 
       var in2ActiveTxt = isOpeningSym(in2Sym) ? 'Offen / Ausgelöst' : 'Aktiv / Ausgelöst';
       var in2IdleTxt = isOpeningSym(in2Sym) ? 'Geschlossen' : 'Ruhe';
@@ -997,6 +1056,18 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="kpi-sub" id="face_state">...</div>
         </div>
       </div>
+      <div class="kpi">
+        <div class="gauge">
+          <svg viewBox="0 0 60 60"><circle class="gauge-bg" cx="30" cy="30" r="25"/><circle class="gauge-val" id="g_temp_arc" cx="30" cy="30" r="25"/></svg>
+          <div class="gauge-txt" id="g_temp_val">--</div>
+        </div>
+        <div class="kpi-body">
+          <div class="kpi-lbl" id="temp_kpi_lbl">Temperatur</div>
+          <div class="kpi-main" id="temp_kpi_state">...</div>
+          <div class="kpi-sub" id="temp_kpi_sub">DS18B20</div>
+          <button type="button" class="action btn-sec" style="margin-top:6px;padding:4px 9px;font-size:0.75rem;" onclick="refreshTemperature(true)">Abfragen</button>
+        </div>
+      </div>
     </div>
 
     <div class="card">
@@ -1009,6 +1080,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="m-tile"><b>Alarm-Warteschlange</b><span id="mail_queue_state">...</span></div>
         <div class="m-tile"><b>Verlauf &rarr; ntfy</b><span id="history_ntfy_state">...</span></div>
         <div class="m-tile"><b>Verlauf &rarr; Telegram</b><span id="history_telegram_state">...</span></div>
+        <div class="m-tile"><b id="temp_tile_lbl">Temperatur (DS18B20)</b><span id="temp_tile_state">...</span></div>
         <div class="m-tile"><b>Systemzeit</b><span id="sys_time_state">...</span></div>
       </div>
     </div>
@@ -1204,7 +1276,7 @@ document.addEventListener('DOMContentLoaded', () => {
       <input type="hidden" name="telegram_config" value="1">
       <label class="sw"><input type="checkbox" name="telegram_enabled" %TELEGRAM_ENABLED%><span class="sl"></span><span>Telegram aktivieren</span></label>
       <label class="sw"><input type="checkbox" name="telegram_attach_image" %TELEGRAM_ATTACH_IMAGE%><span class="sl"></span><span>Mit Bild senden (Kamerabild als Foto senden)</span></label>
-      <label class="sw"><input type="checkbox" name="telegram_commands" %TELEGRAM_COMMANDS%><span class="sl"></span><span>Chat-Befehle erlauben (<code>take photo</code>, <code>/foto</code>, <code>/status</code>)</span></label>
+      <label class="sw"><input type="checkbox" name="telegram_commands" %TELEGRAM_COMMANDS%><span class="sl"></span><span>Chat-Befehle erlauben (<code>take photo</code>, <code>/foto</code>, <code>/temp</code>, <code>/status</code>)</span></label>
       <label>Bot-Token</label>
       <input type="password" name="telegram_token" autocomplete="new-password" maxlength="160" placeholder="Leer lassen = unverändert">
       <label class="sw"><input type="checkbox" name="telegram_clear_token"><span class="sl"></span><span>Gespeichertes Bot-Token löschen</span></label>
@@ -1263,6 +1335,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <option value="contact" %IN2_SYM_CONTACT%>Kontakt / Relais</option>
         <option value="motion" %IN2_SYM_MOTION%>Sensor / Bewegung</option>
         <option value="temp" %IN2_SYM_TEMP%>Temperatur / Alarm</option>
+        <option value="water" %IN2_SYM_WATER%>Wasser / Feuchte</option>
       </select>
 
       <h3>IN3 – Alarm-Eingang</h3>
@@ -1289,6 +1362,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <option value="contact" %IN3_SYM_CONTACT%>Kontakt / Relais</option>
         <option value="motion" %IN3_SYM_MOTION%>Sensor / Bewegung</option>
         <option value="temp" %IN3_SYM_TEMP%>Temperatur / Alarm</option>
+        <option value="water" %IN3_SYM_WATER%>Wasser / Feuchte</option>
       </select>
 
       <h3>Alarmausgang (IN5)</h3>
@@ -1306,6 +1380,31 @@ document.addEventListener('DOMContentLoaded', () => {
       <button type="button" class="action btn-sec" onclick="testOutput('toggle')">Ausgang ein/aus schalten</button>
       <button type="button" class="action btn-sec" onclick="resetOutput()">Ausgang zurücksetzen</button>
     </div>
+    <hr style="border:0; border-top:1px solid var(--border); margin:22px 0;">
+    <h3>Temperaturüberwachung (DS18B20)</h3>
+    <p class="hint">1-Wire-Sensor mit 4,7 k&Omega; Pull-up an 3,3 V für Frostwächter oder Kühlaggregat-Überwachung. Aktueller Messwert: <strong id="io_temp_live" style="color:var(--text);">...</strong></p>
+    <form method="POST" action="/save">
+      <input type="hidden" name="temp_config" value="1">
+      <label class="sw"><input type="checkbox" name="temp_enabled" %TEMP_ENABLED%><span class="sl"></span><span>Temperatursensor (DS18B20) aktivieren</span></label>
+      <label>Bezeichnung / Ort</label>
+      <input type="text" name="temp_name" value="%TEMP_NAME%" maxlength="40" required>
+      <label>GPIO-Pin DS18B20 (Standard C3: 4, S3: 21; -1 = aus)</label>
+      <input type="number" name="temp_pin" value="%TEMP_PIN%">
+      <label class="sw"><input type="checkbox" name="temp_low_enabled" %TEMP_LOW_ENABLED%><span class="sl"></span><span>Frostwächter aktivieren (Alarm unter Min-Schwelle)</span></label>
+      <label>Min-Schwelle in °C (Standard: 3.0)</label>
+      <input type="number" step="0.1" name="temp_low_c" value="%TEMP_LOW_C%">
+      <label class="sw"><input type="checkbox" name="temp_high_enabled" %TEMP_HIGH_ENABLED%><span class="sl"></span><span>Kühlungs-/Hitzealarm aktivieren (Alarm über Max-Schwelle)</span></label>
+      <label>Max-Schwelle in °C (Standard: 8.0)</label>
+      <input type="number" step="0.1" name="temp_high_c" value="%TEMP_HIGH_C%">
+      <label>Hysterese in °C (Standard: 1.5)</label>
+      <input type="number" step="0.1" name="temp_hyst_c" value="%TEMP_HYST_C%">
+      <label>Verzögerung / Karenzzeit vor Alarm in Sekunden (0–3600, Standard: 300)</label>
+      <input type="number" name="temp_delay_s" min="0" max="3600" value="%TEMP_DELAY_S%">
+      <div class="cam-bar">
+        <button class="action" type="submit">Temperatur speichern</button>
+        <button type="button" class="action btn-sec" onclick="refreshTemperature(true)">Temperatur jetzt abfragen</button>
+      </div>
+    </form>
   </div>
 
   <div class="card tab hidden" id="test">
@@ -1327,6 +1426,7 @@ document.addEventListener('DOMContentLoaded', () => {
     <h3>Hardware-Schnellaktionen</h3>
     <div class="cam-bar">
       <button type="button" class="action btn-sec" onclick="showTab('camera')">Kamera-Vorschau öffnen</button>
+      <button type="button" class="action btn-sec" onclick="refreshTemperature(true)">Temperatur abfragen</button>
       <button type="button" class="action btn-sec" onclick="resetOutput()">Ausgang zurücksetzen</button>
     </div>
   </div>

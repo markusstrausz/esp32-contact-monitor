@@ -8,6 +8,7 @@
 #include "TelegramCommand.h"
 #include "WifiPower.h"
 #include "TimeUtil.h"
+#include "TempMonitor.h"
 
 #include <cassert>
 #include <cstdarg>
@@ -86,6 +87,15 @@ static Config defaults() {
   cfg.ntp_enabled = true;
   cfg.ntp_server = "pool.ntp.org";
   cfg.timezone = "CET-1CEST,M3.5.0,M10.5.0/3";
+  cfg.temp_enabled = false;
+  cfg.temp_pin = 4;
+  cfg.temp_name = "Temperatur";
+  cfg.temp_low_enabled = true;
+  cfg.temp_low_c = 3.0f;
+  cfg.temp_high_enabled = true;
+  cfg.temp_high_c = 8.0f;
+  cfg.temp_hyst_c = 1.5f;
+  cfg.temp_delay_s = 300;
   return cfg;
 }
 
@@ -452,6 +462,9 @@ static void testTelegramCommands() {
   assert(classifyTelegramCommand("/photo@EspCamBot") == TelegramBotCommand::Photo);
   assert(classifyTelegramCommand("/FOTO") == TelegramBotCommand::Photo);
   assert(classifyTelegramCommand("/status") == TelegramBotCommand::Status);
+  assert(classifyTelegramCommand("/temp") == TelegramBotCommand::Temperature);
+  assert(classifyTelegramCommand("/Temp@EspCamBot") == TelegramBotCommand::Temperature);
+  assert(classifyTelegramCommand("Temperatur") == TelegramBotCommand::Temperature);
   assert(classifyTelegramCommand("/help") == TelegramBotCommand::Help);
   assert(classifyTelegramCommand("hello world") == TelegramBotCommand::None);
 
@@ -646,7 +659,7 @@ static void testTimeConfigAndParser() {
   assert(!valid(cfg));
   cfg.camera_rotation = 0;
 
-  for (const char *sym : {"door", "window", "gate", "switch", "contact", "motion", "temp"}) {
+  for (const char *sym : {"door", "window", "gate", "switch", "contact", "motion", "temp", "water"}) {
     cfg.trigger_in2_symbol = sym;
     cfg.trigger_in3_symbol = sym;
     assert(valid(cfg));
@@ -674,6 +687,71 @@ static void testTimeConfigAndParser() {
   assert(std::string(formatted) == "2026-12-10 22:15:00");
 }
 
+static void testTempConfigAndMonitor() {
+  Config cfg = defaults();
+  cfg.temp_enabled = true;
+  cfg.temp_pin = 4;
+  assert(valid(cfg));
+
+  // Pin conflict only checked while temp_enabled == true
+  cfg.output_pin = 4;
+  assert(!valid(cfg));
+  cfg.temp_enabled = false;
+  assert(valid(cfg));
+
+  cfg = defaults();
+  cfg.temp_enabled = true;
+  cfg.temp_pin = -1;
+  assert(!valid(cfg));
+  cfg.temp_pin = 4;
+  cfg.temp_name = "";
+  assert(!valid(cfg));
+  cfg.temp_name = "Kuehlraum";
+  cfg.temp_low_c = 7.0f;
+  cfg.temp_high_c = 8.0f;
+  cfg.temp_hyst_c = 1.5f;
+  assert(!valid(cfg)); // high must exceed low + hyst when both enabled
+  cfg.temp_low_enabled = false;
+  assert(valid(cfg));
+
+  TempMonitor mon;
+  assert(mon.state() == TempAlarmState::Disabled);
+  TempTransition tr = mon.update(true, true, 5.0f, true, 3.0f, true, 8.0f, 1.5f, 10000, 1000);
+  assert(!tr.triggerLowAlarm && !tr.triggerHighAlarm && mon.state() == TempAlarmState::Normal);
+
+  // Brief frost dip < delay does not trigger alarm
+  tr = mon.update(true, true, 2.5f, true, 3.0f, true, 8.0f, 1.5f, 10000, 2000);
+  assert(!tr.triggerLowAlarm && mon.state() == TempAlarmState::LowPending);
+  tr = mon.update(true, true, 3.5f, true, 3.0f, true, 8.0f, 1.5f, 10000, 5000);
+  assert(!tr.triggerLowAlarm && mon.state() == TempAlarmState::Normal);
+
+  // Sustained frost >= delay fires once and clears only after hysteresis (3.0 + 1.5 = 4.5)
+  tr = mon.update(true, true, 2.0f, true, 3.0f, true, 8.0f, 1.5f, 10000, 10000);
+  assert(!tr.triggerLowAlarm && mon.state() == TempAlarmState::LowPending);
+  tr = mon.update(true, true, 2.0f, true, 3.0f, true, 8.0f, 1.5f, 10000, 19999);
+  assert(!tr.triggerLowAlarm && mon.state() == TempAlarmState::LowPending);
+  tr = mon.update(true, true, 1.8f, true, 3.0f, true, 8.0f, 1.5f, 10000, 20000);
+  assert(tr.triggerLowAlarm && mon.state() == TempAlarmState::LowAlarm);
+  tr = mon.update(true, true, 4.0f, true, 3.0f, true, 8.0f, 1.5f, 10000, 25000);
+  assert(!tr.cleared && mon.state() == TempAlarmState::LowAlarm);
+  tr = mon.update(true, true, 4.6f, true, 3.0f, true, 8.0f, 1.5f, 10000, 30000);
+  assert(tr.cleared && mon.state() == TempAlarmState::Normal);
+
+  // High temperature alarm with zero delay + error recovery
+  tr = mon.update(true, true, 9.2f, true, 3.0f, true, 8.0f, 1.5f, 0, 31000);
+  assert(tr.triggerHighAlarm && mon.state() == TempAlarmState::HighAlarm);
+  tr = mon.update(true, true, 6.4f, true, 3.0f, true, 8.0f, 1.5f, 0, 32000);
+  assert(tr.cleared && mon.state() == TempAlarmState::Normal);
+  for (int i = 0; i < 2; ++i) {
+    tr = mon.update(true, false, 0.0f, true, 3.0f, true, 8.0f, 1.5f, 0, 33000 + i * 1000);
+    assert(!tr.enteredError && mon.state() == TempAlarmState::Normal);
+  }
+  tr = mon.update(true, false, 0.0f, true, 3.0f, true, 8.0f, 1.5f, 0, 35000);
+  assert(tr.enteredError && mon.state() == TempAlarmState::Error);
+  tr = mon.update(true, true, 5.5f, true, 3.0f, true, 8.0f, 1.5f, 0, 36000);
+  assert(tr.recoveredFromError && mon.state() == TempAlarmState::Normal);
+}
+
 int main() {
   testValidation();
   testFirstLoginPasswordChange();
@@ -685,6 +763,7 @@ int main() {
   testInput3AndCustomNames();
   testWifiPowerController();
   testTimeConfigAndParser();
+  testTempConfigAndMonitor();
   testEventRing();
   testEventForwardQueue();
   testTelegramResponse();

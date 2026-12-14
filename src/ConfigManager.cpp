@@ -81,6 +81,19 @@ static void applyDefaults(Config &cfg) {
   cfg.ntp_enabled = true;
   cfg.ntp_server = "pool.ntp.org";
   cfg.timezone = "CET-1CEST,M3.5.0,M10.5.0/3";
+  cfg.temp_enabled = false;
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  cfg.temp_pin = 21;
+#else
+  cfg.temp_pin = 4;
+#endif
+  cfg.temp_name = "Temperatur";
+  cfg.temp_low_enabled = true;
+  cfg.temp_low_c = 3.0f;
+  cfg.temp_high_enabled = true;
+  cfg.temp_high_c = 8.0f;
+  cfg.temp_hyst_c = 1.5f;
+  cfg.temp_delay_s = 300;
 }
 
 static bool commitTempFile(const char *tempPath, const char *targetPath, const char *backupPath) {
@@ -251,6 +264,15 @@ bool ConfigManager::loadJSONFile(Config &cfg, const char *path) {
   cfg.ntp_enabled                = doc["ntp_enabled"]                | cfg.ntp_enabled;
   cfg.ntp_server                 = doc["ntp_server"]                 | cfg.ntp_server;
   cfg.timezone                   = doc["timezone"]                   | cfg.timezone;
+  cfg.temp_enabled               = doc["temp_enabled"]               | cfg.temp_enabled;
+  cfg.temp_pin                   = doc["temp_pin"]                   | cfg.temp_pin;
+  cfg.temp_name                  = doc["temp_name"]                  | cfg.temp_name;
+  cfg.temp_low_enabled           = doc["temp_low_enabled"]           | cfg.temp_low_enabled;
+  cfg.temp_low_c                 = doc["temp_low_c"]                 | cfg.temp_low_c;
+  cfg.temp_high_enabled          = doc["temp_high_enabled"]          | cfg.temp_high_enabled;
+  cfg.temp_high_c                = doc["temp_high_c"]                | cfg.temp_high_c;
+  cfg.temp_hyst_c                = doc["temp_hyst_c"]                | cfg.temp_hyst_c;
+  cfg.temp_delay_s               = doc["temp_delay_s"]               | cfg.temp_delay_s;
 
   return true;
 }
@@ -325,6 +347,15 @@ bool ConfigManager::saveJSON(const Config &cfg) {
   doc["ntp_enabled"]               = cfg.ntp_enabled;
   doc["ntp_server"]                = cfg.ntp_server;
   doc["timezone"]                  = cfg.timezone;
+  doc["temp_enabled"]              = cfg.temp_enabled;
+  doc["temp_pin"]                  = cfg.temp_pin;
+  doc["temp_name"]                 = cfg.temp_name;
+  doc["temp_low_enabled"]          = cfg.temp_low_enabled;
+  doc["temp_low_c"]                = cfg.temp_low_c;
+  doc["temp_high_enabled"]         = cfg.temp_high_enabled;
+  doc["temp_high_c"]               = cfg.temp_high_c;
+  doc["temp_hyst_c"]               = cfg.temp_hyst_c;
+  doc["temp_delay_s"]              = cfg.temp_delay_s;
 
   size_t expected = measureJson(doc);
   size_t written = serializeJson(doc, f);
@@ -463,6 +494,15 @@ bool ConfigManager::loadXMLFile(Config &cfg, const char *path) {
   if (getTag(xml, "ntp_enabled", v))               cfg.ntp_enabled = (v == "1" || v == "true");
   if (getTag(xml, "ntp_server", v))                cfg.ntp_server = v;
   if (getTag(xml, "timezone", v))                  cfg.timezone = v;
+  if (getTag(xml, "temp_enabled", v))              cfg.temp_enabled = (v == "1" || v == "true");
+  if (getTag(xml, "temp_pin", v))                  cfg.temp_pin = v.toInt();
+  if (getTag(xml, "temp_name", v))                 cfg.temp_name = v;
+  if (getTag(xml, "temp_low_enabled", v))          cfg.temp_low_enabled = (v == "1" || v == "true");
+  if (getTag(xml, "temp_low_c", v))                cfg.temp_low_c = v.toFloat();
+  if (getTag(xml, "temp_high_enabled", v))         cfg.temp_high_enabled = (v == "1" || v == "true");
+  if (getTag(xml, "temp_high_c", v))               cfg.temp_high_c = v.toFloat();
+  if (getTag(xml, "temp_hyst_c", v))               cfg.temp_hyst_c = v.toFloat();
+  if (getTag(xml, "temp_delay_s", v))              cfg.temp_delay_s = v.toInt();
 
   return true;
 }
@@ -513,6 +553,12 @@ static bool writeXmlTag(File &f, const char *tag, const char *val) {
 static bool writeXmlInt(File &f, const char *tag, int val) {
   char buf[16];
   snprintf(buf, sizeof(buf), "%d", val);
+  return writeXmlTag(f, tag, buf);
+}
+
+static bool writeXmlFloat(File &f, const char *tag, float val) {
+  char buf[24];
+  snprintf(buf, sizeof(buf), "%.1f", val);
   return writeXmlTag(f, tag, buf);
 }
 
@@ -573,6 +619,15 @@ bool ConfigManager::saveXML(const Config &cfg) {
             writeXmlInt(f, "ntp_enabled", cfg.ntp_enabled ? 1 : 0) &&
             writeXmlTag(f, "ntp_server", cfg.ntp_server.c_str()) &&
             writeXmlTag(f, "timezone", cfg.timezone.c_str()) &&
+            writeXmlInt(f, "temp_enabled", cfg.temp_enabled ? 1 : 0) &&
+            writeXmlInt(f, "temp_pin", cfg.temp_pin) &&
+            writeXmlTag(f, "temp_name", cfg.temp_name.c_str()) &&
+            writeXmlInt(f, "temp_low_enabled", cfg.temp_low_enabled ? 1 : 0) &&
+            writeXmlFloat(f, "temp_low_c", cfg.temp_low_c) &&
+            writeXmlInt(f, "temp_high_enabled", cfg.temp_high_enabled ? 1 : 0) &&
+            writeXmlFloat(f, "temp_high_c", cfg.temp_high_c) &&
+            writeXmlFloat(f, "temp_hyst_c", cfg.temp_hyst_c) &&
+            writeXmlInt(f, "temp_delay_s", cfg.temp_delay_s) &&
             f.println("</config>");
 
   f.flush();

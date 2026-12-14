@@ -8,6 +8,7 @@ public:
   static void resetOutput();
   static void testOutput();
   static void toggleOutput();
+  static void activateAlarm();
   static void setInputNames(const String &in2Name, const String &in3Name);
   static bool isOutputActive() { return outputActive; }
 

@@ -9,6 +9,7 @@
 #include "EventLog.h"
 #include "MailQueue.h"
 #include "TimeUtil.h"
+#include "TempSensor.h"
 #include "Trigger.h"
 
 #include <ESPmDNS.h>
@@ -18,7 +19,9 @@
 #include <esp_https_server.h>
 #include <esp_http_server.h>
 #include <esp_timer.h>
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
 #include <time.h>
@@ -37,6 +40,7 @@ WebHttp::SessionStore sessions;
 
 std::atomic<bool> wifiReconfigPending{false};
 std::atomic<bool> timeReconfigPending{false};
+std::atomic<bool> tempReconfigPending{false};
 std::atomic<bool> ntpTimeSynced{false};
 std::atomic<bool> manualTimeSet{false};
 std::atomic<bool> apDisableOnWifi{false};
@@ -96,6 +100,15 @@ struct MainPageData {
   bool ntp_enabled;
   String ntp_server;
   String timezone;
+  bool temp_enabled;
+  int temp_pin;
+  String temp_name;
+  bool temp_low_enabled;
+  float temp_low_c;
+  bool temp_high_enabled;
+  float temp_high_c;
+  float temp_hyst_c;
+  int temp_delay_s;
 };
 
 Config configSnapshot() {
@@ -153,6 +166,15 @@ MainPageData mainPageSnapshot() {
   d.ntp_enabled = cfgPtr->ntp_enabled;
   d.ntp_server = cfgPtr->ntp_server;
   d.timezone = cfgPtr->timezone;
+  d.temp_enabled = cfgPtr->temp_enabled;
+  d.temp_pin = cfgPtr->temp_pin;
+  d.temp_name = cfgPtr->temp_name;
+  d.temp_low_enabled = cfgPtr->temp_low_enabled;
+  d.temp_low_c = cfgPtr->temp_low_c;
+  d.temp_high_enabled = cfgPtr->temp_high_enabled;
+  d.temp_high_c = cfgPtr->temp_high_c;
+  d.temp_hyst_c = cfgPtr->temp_hyst_c;
+  d.temp_delay_s = cfgPtr->temp_delay_s;
   xSemaphoreGive(stateMutex);
   return d;
 }
@@ -215,7 +237,7 @@ bool resolveSymbolPlaceholder(const char *suffix, size_t suffixLen, const String
                               WebHttp::ChunkWriter &w) {
   static const char *const kSymKeys[][2] = {
       {"DOOR", "door"}, {"WINDOW", "window"}, {"GATE", "gate"}, {"SWITCH", "switch"},
-      {"CONTACT", "contact"}, {"MOTION", "motion"}, {"TEMP", "temp"}
+      {"CONTACT", "contact"}, {"MOTION", "motion"}, {"TEMP", "temp"}, {"WATER", "water"}
   };
   for (const auto &entry : kSymKeys) {
     if (strlen(entry[0]) == suffixLen && memcmp(suffix, entry[0], suffixLen) == 0) {
@@ -294,6 +316,20 @@ bool resolveMainPlaceholder(const char *key, size_t keyLen, WebHttp::ChunkWriter
   if (match("NTP_ENABLED")) return w.writeCStr(cfg->ntp_enabled ? "checked" : "");
   if (match("NTP_SERVER")) return w.writeEscaped(cfg->ntp_server.c_str());
   if (match("TIMEZONE")) return w.writeEscaped(cfg->timezone.c_str());
+  auto writeFloat1 = [&](float v) {
+    char buf[24];
+    snprintf(buf, sizeof(buf), "%.1f", v);
+    return w.writeCStr(buf);
+  };
+  if (match("TEMP_ENABLED")) return w.writeCStr(cfg->temp_enabled ? "checked" : "");
+  if (match("TEMP_PIN")) return w.writeInt(cfg->temp_pin);
+  if (match("TEMP_NAME")) return w.writeEscaped(cfg->temp_name.c_str());
+  if (match("TEMP_LOW_ENABLED")) return w.writeCStr(cfg->temp_low_enabled ? "checked" : "");
+  if (match("TEMP_LOW_C")) return writeFloat1(cfg->temp_low_c);
+  if (match("TEMP_HIGH_ENABLED")) return w.writeCStr(cfg->temp_high_enabled ? "checked" : "");
+  if (match("TEMP_HIGH_C")) return writeFloat1(cfg->temp_high_c);
+  if (match("TEMP_HYST_C")) return writeFloat1(cfg->temp_hyst_c);
+  if (match("TEMP_DELAY_S")) return w.writeInt(cfg->temp_delay_s);
   if (match("IO_PIN_HINT")) {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
     return w.writeCStr("GPIO 48 ist fuer die Status-LED, GPIO 0 fuer den Reset und GPIO 4-13, 15-18 fuer die Kamera reserviert. Erlaubte GPIOs: 1-3, 14, 21, 38-42, 47.");
@@ -418,6 +454,30 @@ esp_err_t handleHttpsLogout(httpd_req_t *req) {
   return sendSessionRedirect(req, cookieBuf);
 }
 
+static bool writeTempJsonFields(WebHttp::ChunkWriter &w, const TempSnapshot &ts, const String &tempName,
+                                int tempPinCfg, bool lowEn, float lowC, bool highEn, float highC,
+                                float hystC, int delayS, bool includeLeadingComma) {
+  char lowBuf[20], highBuf[20], hystBuf[20], tempBuf[24];
+  snprintf(lowBuf, sizeof(lowBuf), "%.1f", lowC);
+  snprintf(highBuf, sizeof(highBuf), "%.1f", highC);
+  snprintf(hystBuf, sizeof(hystBuf), "%.1f", hystC);
+  if (ts.valid) snprintf(tempBuf, sizeof(tempBuf), "%.1f", ts.tempC);
+  return (!includeLeadingComma || w.writeCStr(",")) &&
+         w.writeCStr("\"temp_enabled\":") && w.writeCStr(ts.enabled ? "true" : "false") &&
+         w.writeCStr(",\"temp_valid\":") && w.writeCStr(ts.valid ? "true" : "false") &&
+         w.writeCStr(",\"temp_pin\":") && w.writeInt(ts.enabled ? ts.pin : tempPinCfg) &&
+         w.writeCStr(",\"temp_name\":\"") && w.writeJsonEscaped(tempName.c_str()) &&
+         w.writeCStr("\",\"temp_c\":") && w.writeCStr(ts.valid ? tempBuf : "null") &&
+         w.writeCStr(",\"temp_state\":\"") && w.writeJsonEscaped(TempMonitor::stateKey(ts.state)) &&
+         w.writeCStr("\",\"temp_state_label\":\"") && w.writeJsonEscaped(TempMonitor::stateLabel(ts.state)) &&
+         w.writeCStr("\",\"temp_low_enabled\":") && w.writeCStr(lowEn ? "true" : "false") &&
+         w.writeCStr(",\"temp_low_c\":") && w.writeCStr(lowBuf) &&
+         w.writeCStr(",\"temp_high_enabled\":") && w.writeCStr(highEn ? "true" : "false") &&
+         w.writeCStr(",\"temp_high_c\":") && w.writeCStr(highBuf) &&
+         w.writeCStr(",\"temp_hyst_c\":") && w.writeCStr(hystBuf) &&
+         w.writeCStr(",\"temp_delay_s\":") && w.writeInt(delayS);
+}
+
 esp_err_t handleHttpsStatus(httpd_req_t *req) {
   if (!isHttpsFullyAuthenticated(req)) {
     return WebHttp::sendText(req, "401 Unauthorized", "text/plain", "Unauthorized");
@@ -458,8 +518,19 @@ esp_err_t handleHttpsStatus(httpd_req_t *req) {
   bool tgEnabled = cfgPtr->telegram_enabled;
   bool faceEnabled = cfgPtr->face_detect_enabled;
   int faceCooldown = cfgPtr->face_detect_cooldown_s;
+  bool tempEnabled = cfgPtr->temp_enabled;
+  int tempPin = cfgPtr->temp_pin;
+  String tempName = cfgPtr->temp_name;
+  bool tempLowEnabled = cfgPtr->temp_low_enabled;
+  float tempLowC = cfgPtr->temp_low_c;
+  bool tempHighEnabled = cfgPtr->temp_high_enabled;
+  float tempHighC = cfgPtr->temp_high_c;
+  float tempHystC = cfgPtr->temp_hyst_c;
+  int tempDelayS = cfgPtr->temp_delay_s;
   WebWorkers::TelemetrySnapshot tel = WebWorkers::captureTelemetryLocked(*cfgPtr);
   xSemaphoreGive(stateMutex);
+  TempSnapshot tempSnap = TempSensor::snapshot();
+  tempSnap.enabled = tempEnabled;
 
   httpd_resp_set_status(req, "200 OK");
   httpd_resp_set_type(req, "application/json");
@@ -533,7 +604,31 @@ esp_err_t handleHttpsStatus(httpd_req_t *req) {
             w.writeCStr(",\"history_telegram_failed\":") && w.writeULong(tel.tgFailed) &&
             w.writeCStr(",\"history_telegram_rejected\":") && w.writeULong(tel.tgRejected) &&
             w.writeCStr(",\"history_telegram_error\":\"") && w.writeJsonEscaped(tel.tgError.c_str()) &&
-            w.writeCStr("\"}") && w.finish();
+            w.writeCStr("\"") &&
+            writeTempJsonFields(w, tempSnap, tempName, tempPin, tempLowEnabled, tempLowC,
+                                tempHighEnabled, tempHighC, tempHystC, tempDelayS, true) &&
+            w.writeCStr("}") && w.finish();
+  return ok ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t handleHttpsTemperature(httpd_req_t *req) {
+  if (!isHttpsFullyAuthenticated(req)) {
+    return WebHttp::sendText(req, "401 Unauthorized", "text/plain", "Unauthorized");
+  }
+  bool refresh = (strstr(req->uri, "refresh=1") != nullptr);
+  Config snap = configSnapshot();
+  TempSnapshot ts = (refresh && snap.temp_enabled) ? TempSensor::measureNow(snap) : TempSensor::snapshot();
+  ts.enabled = snap.temp_enabled;
+  httpd_resp_set_status(req, "200 OK");
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-cache, no-store, must-revalidate");
+  WebHttp::ChunkWriter w(req);
+  bool ok = w.writeCStr("{") &&
+            writeTempJsonFields(w, ts, snap.temp_name, snap.temp_pin, snap.temp_low_enabled,
+                                snap.temp_low_c, snap.temp_high_enabled, snap.temp_high_c,
+                                snap.temp_hyst_c, snap.temp_delay_s, false) &&
+            w.writeCStr("}") && w.finish();
   return ok ? ESP_OK : ESP_FAIL;
 }
 
@@ -897,6 +992,41 @@ esp_err_t handleHttpsSave(httpd_req_t *req) {
   if (numbersValid) {
     if (const char *v = form.find("face_detect_cooldown_s")) numbersValid = WebHttp::parseInteger(v, candidate.face_detect_cooldown_s);
   }
+  auto parseFloatStrict = [](const char *val, float &out) -> bool {
+    if (!val || val[0] == '\0' || strlen(val) >= 24) return false;
+    char buf[24];
+    size_t i = 0;
+    for (; val[i] != '\0'; ++i) {
+      buf[i] = (val[i] == ',') ? '.' : val[i];
+    }
+    buf[i] = '\0';
+    char *endp = nullptr;
+    float parsed = strtof(buf, &endp);
+    if (endp == buf || *endp != '\0' || !isfinite(parsed)) return false;
+    out = parsed;
+    return true;
+  };
+  if (form.has("temp_config")) {
+    candidate.temp_enabled = form.has("temp_enabled");
+    candidate.temp_low_enabled = form.has("temp_low_enabled");
+    candidate.temp_high_enabled = form.has("temp_high_enabled");
+    assignIfPresent("temp_name", candidate.temp_name);
+    if (numbersValid) {
+      if (const char *v = form.find("temp_pin")) numbersValid = WebHttp::parseInteger(v, candidate.temp_pin);
+    }
+    if (numbersValid) {
+      if (const char *v = form.find("temp_low_c")) numbersValid = parseFloatStrict(v, candidate.temp_low_c);
+    }
+    if (numbersValid) {
+      if (const char *v = form.find("temp_high_c")) numbersValid = parseFloatStrict(v, candidate.temp_high_c);
+    }
+    if (numbersValid) {
+      if (const char *v = form.find("temp_hyst_c")) numbersValid = parseFloatStrict(v, candidate.temp_hyst_c);
+    }
+    if (numbersValid) {
+      if (const char *v = form.find("temp_delay_s")) numbersValid = WebHttp::parseInteger(v, candidate.temp_delay_s);
+    }
+  }
   form.heapBuf.reset();
 
   if (!numbersValid) {
@@ -932,10 +1062,22 @@ esp_err_t handleHttpsSave(httpd_req_t *req) {
   bool timeConfigChanged = candidate.ntp_enabled != cfgPtr->ntp_enabled ||
       candidate.ntp_server != cfgPtr->ntp_server ||
       candidate.timezone != cfgPtr->timezone;
+  bool tempConfigChanged = candidate.temp_enabled != cfgPtr->temp_enabled ||
+      candidate.temp_pin != cfgPtr->temp_pin ||
+      candidate.temp_name != cfgPtr->temp_name ||
+      candidate.temp_low_enabled != cfgPtr->temp_low_enabled ||
+      candidate.temp_low_c != cfgPtr->temp_low_c ||
+      candidate.temp_high_enabled != cfgPtr->temp_high_enabled ||
+      candidate.temp_high_c != cfgPtr->temp_high_c ||
+      candidate.temp_hyst_c != cfgPtr->temp_hyst_c ||
+      candidate.temp_delay_s != cfgPtr->temp_delay_s;
   *cfgPtr = std::move(candidate);
   Trigger::setInputNames(cfgPtr->trigger_in2_name, cfgPtr->trigger_in3_name);
   apDisableOnWifi.store(cfgPtr->ap_disable_on_wifi);
   wifiPowerSaveEnabled.store(cfgPtr->wifi_power_save);
+  if (tempConfigChanged) {
+    tempReconfigPending.store(true);
+  }
   if (timeConfigChanged) {
     setenv("TZ", cfgPtr->timezone.c_str(), 1);
     tzset();
@@ -1189,6 +1331,22 @@ bool WebUI::consumeTimeConfig(bool &ntpEnabled, String &ntpServer, String &timez
   return true;
 }
 
+bool WebUI::consumeTempConfig(Config &dst) {
+  if (!stateMutex || !tempReconfigPending.exchange(false)) return false;
+  xSemaphoreTake(stateMutex, portMAX_DELAY);
+  dst.temp_enabled = cfgPtr->temp_enabled;
+  dst.temp_pin = cfgPtr->temp_pin;
+  dst.temp_name = cfgPtr->temp_name;
+  dst.temp_low_enabled = cfgPtr->temp_low_enabled;
+  dst.temp_low_c = cfgPtr->temp_low_c;
+  dst.temp_high_enabled = cfgPtr->temp_high_enabled;
+  dst.temp_high_c = cfgPtr->temp_high_c;
+  dst.temp_hyst_c = cfgPtr->temp_hyst_c;
+  dst.temp_delay_s = cfgPtr->temp_delay_s;
+  xSemaphoreGive(stateMutex);
+  return true;
+}
+
 WebUI::MailStartResult WebUI::startMailTask(const String &eventType, bool testMail,
                                           uint8_t channels, uint8_t imageMode) {
   return WebWorkers::enqueueMail(eventType, testMail, channels, imageMode);
@@ -1262,6 +1420,7 @@ bool WebUI::begin(Config &cfg, const Config &activeCfg) {
       {"/output-test", HTTP_POST, handleHttpsOutputTest, nullptr},
       {"/set-time", HTTP_POST, handleHttpsSetTime, nullptr},
       {"/camera/snapshot", HTTP_GET, handleHttpsCameraSnapshot, nullptr},
+      {"/temperature", HTTP_GET, handleHttpsTemperature, nullptr},
       {"/ota", HTTP_POST, handleHttpsOta, nullptr},
   };
   for (const auto &route : routes) {

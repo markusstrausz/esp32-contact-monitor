@@ -15,6 +15,7 @@ Dieses Projekt ist ein flexibles Überwachungs- und Benachrichtigungssystem auf 
 - **Getrennte Push-Menüs:** Eigene Konfigurations-Tabs für **ntfy** und **Telegram** sowie einen separaten Tab für **SMTP**.
 - **Adaptive WLAN-Sendeleistung (Stromsparmodus):** Bei hoher und stabiler WLAN-Signalstärke (RSSI) wird die Sendeleistung stufenweise mit Hysterese reduziert, um Strom zu sparen und Erwärmung zu verringern. Bei Verbindungsverlust oder aktiven AP-Clients wird sofort wieder auf die Maximalstufe umgeschaltet.
 - **Hardware-Trigger & Ausgang:** Drei digitale Eingänge (`IN1` Rücksetzen sowie zwei Alarm-Eingänge `IN2` und `IN3` mit frei in der GUI einstellbarem Namen, Standard: `Türe` und `Fenster`) und ein konfigurierbarer Alarmausgang (`IN5 / OUT`, Dauerlicht oder 1-Hz-Blinken, optional automatisches Rücksetzen nach erfolgreichem Alarmversand).
+- **Temperaturüberwachung (DS18B20, optional):** 1-Wire-Kabelsensor (mit 4,7 kΩ Pull-up an 3,3 V) für Frostwächter (Min-Schwelle) oder Kühlaggregat-Ausfall (Max-Schwelle) mit konfigurierbarer Hysterese und Verzögerungszeit, Live-Anzeige im Status sowie Abfrage per WebUI (`Abfragen` / `GET /temperature`) und Telegram (`/temp`, `/status`, `/foto`).
 - **Kamera & Personenerkennung (ESP32-S3-CAM):** Live-Vorschau, Bildanhänge für E-Mail/ntfy/Telegram, 2-Frame-Bestätigung, konfigurierbare Abklingzeit (5–3600 s) und frei wählbare Auslösekanäle.
 - **AP+STA-Modus:** Gleichzeitiger Access-Point- und Station-Betrieb, optional mit automatischer AP-Abschaltung sobald WLAN stabil verbunden ist (`ap_disable_on_wifi`).
 - **Web-OTA:** Direktes Einspielen neuer `firmware.bin`-Dateien über HTTPS im Tab „Über“.
@@ -29,9 +30,9 @@ Dieses Projekt ist ein flexibles Überwachungs- und Benachrichtigungssystem auf 
 - **WLAN:** Anzeigename (GUI-Titel), Hostname/AP-SSID, WLAN-Zugangsdaten mit Netzwerksuche, AP-Passwort, automatische Sendeleistungsreduzierung (`wifi_power_save`), optionale AP-Abschaltung bei WLAN-Verbindung sowie Datum, Uhrzeit und Zeitzone.
 - **SMTP:** Host, Port, Absender, Passwort, Empfängerliste, Betreff, Nachrichtentext und optionaler Bildanhang.
 - **ntfy:** Separates Menü für Alarm-ntfy-URL, Bildanhang und separates Verlaufs-ntfy-Thema.
-- **Telegram:** Separates Menü für Aktivierung, Bildanhang, Chat-Befehle, Bot-Token (inkl. Option zum Löschen) und Chat-ID bzw. `@Kanalname`.
+- **Telegram:** Separates Menü für Aktivierung, Bildanhang, Chat-Befehle (`take photo`, `/foto`, `/temp`, `/status`, `/hilfe`), Bot-Token (inkl. Option zum Löschen) und Chat-ID bzw. `@Kanalname`.
 - **Web-Login:** Benutzername und Passwort für die Weboberfläche.
-- **I/O:** GPIO-Belegung und Aktiv-Pegel für `IN1` (Rücksetzen), `IN2` & `IN3` (inkl. frei einstellbarer Eingangs-Namen, Kontaktart Schließer/Öffner sowie wählbarem Symbol für die Status-Grafik: *Tür*, *Fenster*, *Tor / Garagentor*, *Schalter / Taster*, *Kontakt / Relais*, *Sensor / Bewegung*, *Temperatur / Alarm*) und `Alarmausgang (IN5)`, Blinkmodus, automatisches Rücksetzen nach Mail-/Alarmversand sowie **Ausgang testen** (5-s-Impulstest, manuelles Ein-/Ausschalten und Rücksetzen ohne Alarmversand).
+- **I/O:** GPIO-Belegung und Aktiv-Pegel für `IN1` (Rücksetzen), `IN2` & `IN3` (inkl. frei einstellbarer Eingangs-Namen, Kontaktart Schließer/Öffner sowie wählbarem Symbol für die Status-Grafik: *Tür*, *Fenster*, *Tor / Garagentor*, *Schalter / Taster*, *Kontakt / Relais*, *Sensor / Bewegung*, *Temperatur / Alarm*, *Wasser / Feuchte*) und `Alarmausgang (IN5)`, Blinkmodus, automatisches Rücksetzen nach Mail-/Alarmversand, **Ausgang testen** (5-s-Impulstest, manuelles Ein-/Ausschalten und Rücksetzen ohne Alarmversand) sowie **Temperaturüberwachung (DS18B20)** inkl. Min-/Max-Schwellwert, Hysterese, Verzögerungszeit und Sofort-Abfrage.
 - **Testnachricht:** Einzel- oder Gesamttest für SMTP, ntfy und Telegram mit wählbarem Kamerabild-Modus.
 - **Über:** Projektinfos, Bibliotheken und Web-OTA-Upload (`firmware.bin`).
 - **Rücksetzen / Neustart / Logout:** Manuelles Zurücksetzen des Ausgangs, Geräteneustart und Abmeldung.
@@ -122,6 +123,7 @@ Die manuell gesetzte Uhr ist keine dauerhaft gespeicherte Echtzeituhr und muss n
 | [`src/ConfigManager.h`](src/ConfigManager.h), [`src/ConfigManager.cpp`](src/ConfigManager.cpp) | Struktur `Config`, Standardwerte, Laden und Speichern von JSON und XML, Werksreset. |
 | [`src/ConfigValidation.cpp`](src/ConfigValidation.cpp) | Prüfung von Konfiguration, Passwörtern, zulässigen GPIOs, URLs, Telegram-Daten, Kamera- und Zeiteinstellungen. |
 | [`src/Trigger.cpp`](src/Trigger.cpp), [`src/Trigger.h`](src/Trigger.h) | Initialisierung und entprellte Abfrage der Eingänge, Ausgangslogik und Übergabe von Alarmen an die Warteschlange. |
+| [`src/TempSensor.cpp`](src/TempSensor.cpp), [`src/TempSensor.h`](src/TempSensor.h), [`src/TempMonitor.h`](src/TempMonitor.h) | 1-Wire-Treiber für DS18B20, Schwellwert-/Hysterese-/Verzögerungslogik (Frost/Kühlung) sowie Sofortabfrage. |
 | [`src/CameraManager.cpp`](src/CameraManager.cpp), [`src/CameraManager.h`](src/CameraManager.h) | S3-Kamera, JPEG-Aufnahme und Drehung sowie Gesichtserkennung; C3-Implementierung ohne Kamerafunktion. |
 | [`src/WebUI.cpp`](src/WebUI.cpp), [`src/WebUI.h`](src/WebUI.h) | HTTPS-/HTTP-Server, Routing, REST-artige Endpunkte, Platzhalter-Auflösung und WLAN-Neukonfiguration. |
 | [`src/WebCert.cpp`](src/WebCert.cpp), [`src/WebCert.h`](src/WebCert.h) | Laden, Speichern und Erzeugen des selbstsignierten ECDSA-Zertifikats (`/https.pem` inkl. `.bak`). |
@@ -201,6 +203,7 @@ Die Oberfläche ist als HTML, CSS und JavaScript in [`src/WebTemplates.cpp`](src
 | `/`, `/login`, `/change-password`, `/logout` | GET bzw. POST | Oberfläche, Anmeldung, erforderlicher Erstpasswortwechsel und Abmeldung. |
 | `/status`, `/events` | GET | Statusdaten beziehungsweise Ereignisverlauf als JSON. |
 | `/camera/snapshot` | GET | Aktuelles JPEG; ohne verfügbare Kamera Fehlerantwort. |
+| `/temperature` | GET | Aktueller DS18B20-Messwert und Schwellwertstatus (JSON; mit `?refresh=1` Live-Messung). |
 | `/scan`, `/save` | GET bzw. POST | WLAN-Suche beziehungsweise validiertes Speichern eines Formulars. |
 | `/send`, `/mail_status` | POST bzw. GET | Testnachricht vormerken und ihren Status abfragen. |
 | `/output-reset`, `/output-test` | POST | Ausgang zurücksetzen beziehungsweise testen. |

@@ -6,6 +6,7 @@
 #include "Mailer.h"
 #include "Ntfy.h"
 #include "Telegram.h"
+#include "TempSensor.h"
 #include "Trigger.h"
 
 #include <WiFi.h>
@@ -205,17 +206,48 @@ void processTelegramCommands(bool &pollActive, uint32_t &waitBudgetMs) {
   if (cmd == TelegramBotCommand::None) return;
 
   const String &tgTitle = tgSnapshot.gui_name.length() > 0 ? tgSnapshot.gui_name : tgSnapshot.hostname;
+  auto appendTempLine = [&](String &out, const TempSnapshot &ts, bool includeLimits) {
+    if (!tgSnapshot.temp_enabled) return;
+    const char *tName = tgSnapshot.temp_name.length() > 0 ? tgSnapshot.temp_name.c_str() : "Temperatur";
+    out += '\n';
+    out += tName;
+    out += ": ";
+    if (ts.valid) {
+      char tBuf[24];
+      snprintf(tBuf, sizeof(tBuf), "%.1f °C", ts.tempC);
+      out += tBuf;
+      out += " (";
+      out += TempMonitor::stateLabel(ts.state);
+      out += ')';
+    } else {
+      out += TempMonitor::stateLabel(ts.state);
+    }
+    if (includeLimits) {
+      if (tgSnapshot.temp_low_enabled) {
+        char b[24];
+        snprintf(b, sizeof(b), "\nFrostalarm: <= %.1f °C", tgSnapshot.temp_low_c);
+        out += b;
+      }
+      if (tgSnapshot.temp_high_enabled) {
+        char b[28];
+        snprintf(b, sizeof(b), "\nUebertemperatur: >= %.1f °C", tgSnapshot.temp_high_c);
+        out += b;
+      }
+    }
+  };
   if (cmd == TelegramBotCommand::Photo) {
     isSending.store(true);
     CameraImage img;
     bool captured = CameraManager::isReady() && CameraManager::captureJpeg(img);
+    TempSnapshot ts = TempSensor::snapshot();
     ensureTlsHeap();
     String res;
     if (captured) {
       String caption;
-      caption.reserve(tgTitle.length() + 20);
+      caption.reserve(tgTitle.length() + 64);
       caption = tgTitle;
       caption += "\nAktuelles Foto";
+      appendTempLine(caption, ts, false);
       res = Telegram::send(tgSnapshot, caption, img.data, img.len);
       img.reset();
       EventLog::add(res == "OK" ? EventLog::Success : EventLog::Error, "Telegram",
@@ -227,14 +259,43 @@ void processTelegramCommands(bool &pollActive, uint32_t &waitBudgetMs) {
     }
     debugLog("TELEGRAM", "Chat-Befehl 'take photo': %s", res.c_str());
     isSending.store(false);
+  } else if (cmd == TelegramBotCommand::Temperature) {
+    isSending.store(true);
+    String res;
+    if (!tgSnapshot.temp_enabled || tgSnapshot.temp_pin < 0) {
+      ensureTlsHeap();
+      res = Telegram::send(tgSnapshot, tgTitle + "\nTemperatursensor (DS18B20) ist deaktiviert.");
+      EventLog::add(EventLog::Info, "Telegram", "Chat-Temperatur angefordert, Sensor deaktiviert");
+    } else {
+      TempSnapshot ts = TempSensor::measureNow(tgSnapshot);
+      String msg;
+      msg.reserve(tgTitle.length() + 140);
+      msg = tgTitle;
+      appendTempLine(msg, ts, true);
+      CameraImage img;
+      bool attachImg = tgSnapshot.telegram_attach_image && CameraManager::isReady() && CameraManager::captureJpeg(img);
+      ensureTlsHeap();
+      if (attachImg) {
+        res = Telegram::send(tgSnapshot, msg, img.data, img.len);
+        img.reset();
+      } else {
+        res = Telegram::send(tgSnapshot, msg);
+      }
+      EventLog::add(res == "OK" ? EventLog::Success : EventLog::Error, "Telegram",
+                    res == "OK" ? "Temperatur per Chat-Befehl gesendet" : "Temperatur-Antwort fehlgeschlagen: %s",
+                    res.c_str());
+    }
+    debugLog("TELEGRAM", "Chat-Befehl '/temp': %s", res.c_str());
+    isSending.store(false);
   } else if (cmd == TelegramBotCommand::Status) {
     isSending.store(true);
     xSemaphoreTake(stateMutex, portMAX_DELAY);
     bool faceOn = cfgPtr->face_detect_enabled;
     unsigned long faceHits = faceTriggerCount;
     xSemaphoreGive(stateMutex);
+    TempSnapshot ts = TempSensor::snapshot();
     String msg;
-    msg.reserve(220);
+    msg.reserve(280);
     msg = tgTitle;
     msg += "\nWLAN: ";
     msg += WiFi.SSID();
@@ -246,6 +307,7 @@ void processTelegramCommands(bool &pollActive, uint32_t &waitBudgetMs) {
     msg += CameraManager::isReady() ? "Bereit" : "Nicht aktiv";
     msg += "\nPersonenerkennung: ";
     msg += faceOn ? ("Aktiv (" + String(faceHits) + " Ausloesungen)") : "Deaktiviert";
+    appendTempLine(msg, ts, false);
     msg += "\nHeap frei: ";
     msg += String(ESP.getFreeHeap() / 1024);
     msg += " KB";
@@ -256,7 +318,7 @@ void processTelegramCommands(bool &pollActive, uint32_t &waitBudgetMs) {
     isSending.store(true);
     ensureTlsHeap();
     String help = tgTitle;
-    help += "\nBefehle:\n- take photo / /foto: Aktuelles Kamerabild senden\n- /status: Systemstatus abfragen\n- /hilfe: Befehlsuebersicht";
+    help += "\nBefehle:\n- take photo / /foto: Aktuelles Kamerabild senden\n- /temp / temperatur: Aktuelle Temperatur abfragen\n- /status: Systemstatus abfragen\n- /hilfe: Befehlsuebersicht";
     Telegram::send(tgSnapshot, help);
     isSending.store(false);
   }
@@ -352,6 +414,20 @@ void mailTask(void *parameter) {
       }
     }
     waitForFaceDetectionIdle();
+    if (snapshot.temp_enabled) {
+      TempSnapshot ts = TempSensor::snapshot();
+      if (ts.valid) {
+        const String &tName = snapshot.temp_name.length() > 0 ? snapshot.temp_name : String("Temperatur");
+        if (!item.eventType.startsWith(tName)) {
+          char tBuf[48];
+          snprintf(tBuf, sizeof(tBuf), "%.1f °C (%s)", ts.tempC, TempMonitor::stateLabel(ts.state));
+          snapshot.body += "\n";
+          snapshot.body += tName;
+          snapshot.body += ": ";
+          snapshot.body += tBuf;
+        }
+      }
+    }
     if (ntfyWanted && !item.ntfyDone) {
       ensureTlsHeap();
       String pushMsg;

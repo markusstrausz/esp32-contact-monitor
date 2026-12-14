@@ -127,7 +127,8 @@
                 <h2>Hauptmerkmale</h2>
                 <ul>
                     <li><strong>Frei konfigurierbarer GUI-Name:</strong> In der Weboberfläche kann ein beliebiger Anzeigename festgelegt werden (Standard: <code>Kontaktüberwachung</code>). Der technische Netzwerk-/AP-Hostname (Standard: <code>esp32-contact-monitor</code>) bleibt separat einstellbar.</li>
-                    <li><strong>Kontakt-Symbolik &amp; Digital Twin:</strong> Die Weboberfläche zeigt im Status einen animierten Digital Twin, dessen Symbole für IN2 und IN3 frei wählbar sind (Tür, Fenster, Tor/Garagentor, Schalter/Taster, Kontakt/Relais, Sensor/Bewegung, Temperatur/Alarm) – ergänzt durch ein umschaltbares Schließer-/Öffner-Schaltbild.</li>
+                    <li><strong>Kontakt-Symbolik &amp; Digital Twin:</strong> Die Weboberfläche zeigt im Status einen animierten Digital Twin, dessen Symbole für IN2 und IN3 frei wählbar sind (Tür, Fenster, Tor/Garagentor, Schalter/Taster, Kontakt/Relais, Sensor/Bewegung, Temperatur/Alarm, Wasser/Feuchte) – ergänzt durch ein umschaltbares Schließer-/Öffner-Schaltbild.</li>
+                    <li><strong>Temperaturüberwachung (DS18B20, optional):</strong> 1-Wire-Temperatursensor (z. B. als Frostwächter oder Kühlaggregat-Überwachung) mit frei wählbarem GPIO, Min-/Max-Schwellwert, Hysterese und Verzögerungszeit, Live-Abfrage in Weboberfläche (<code>/temperature</code>) und Telegram (<code>/temp</code>) sowie automatischem Mitversand in Alarmen.</li>
                     <li><strong>Hardware-Trigger:</strong> Drei digitale Eingänge: <span class="badge input">IN1</span> Rücksetzen sowie <span class="badge input">IN2</span> und <span class="badge input">IN3</span> als Alarm-Eingänge mit frei einstellbarem Namen (Standard: <code>Türe</code> und <code>Fenster</code>), wählbarem Aktiv-Pegel (LOW- oder HIGH-aktiv), Kontaktart (NO/NC) und Entprellung (50 ms).</li>
                     <li><strong>Konfigurierbarer Ausgang:</strong> Ein digitaler Ausgang <span class="badge output">OUT</span> signalisiert den aktiven Zustand als Dauerlicht oder Blinken (1 Hz) und lässt sich auf Wunsch nach erfolgreichem Alarmversand automatisch zurücksetzen.</li>
                     <li><strong>Mehrkanal-Benachrichtigung:</strong> E-Mail (SMTP), <strong>ntfy</strong> und <strong>Telegram</strong> werden unabhängig versendet und bei Fehlern getrennt wiederholt (bis zu 3 Versuche im Abstand von 30 s, RAM-Warteschlange für 16 Alarme).</li>
@@ -203,13 +204,13 @@
                     <dd>Separates Menü für die Alarm-ntfy-Adresse, optionalen Bildanhang sowie ein separates ntfy-Thema für neue Verlaufseinträge (8-Einträge-RAM-Warteschlange).</dd>
 
                     <dt><strong>Telegram</strong> <span class="badge web">Push</span></dt>
-                    <dd>Separates Menü zur Aktivierung von Telegram, Bildanhang (<code>sendPhoto</code>), Chat-Befehlen (<code>take photo</code>, <code>/foto</code>, <code>/status</code>, <code>/hilfe</code>), Bot-Token (inkl. Löschoption) und Chat-ID bzw. <code>@Kanalname</code>. Verlaufseinträge werden ebenfalls über eine 8-Einträge-Warteschlange weitergeleitet.</dd>
+                    <dd>Separates Menü zur Aktivierung von Telegram, Bildanhang (<code>sendPhoto</code>), Chat-Befehlen (<code>take photo</code>, <code>/foto</code>, <code>/temp</code>, <code>/status</code>, <code>/hilfe</code>), Bot-Token (inkl. Löschoption) und Chat-ID bzw. <code>@Kanalname</code>. Verlaufseinträge werden ebenfalls über eine 8-Einträge-Warteschlange weitergeleitet.</dd>
 
                     <dt><strong>Web-Login</strong> <span class="badge web">Konfiguration</span></dt>
                     <dd>Ändern des Benutzernamens und Passworts für den Zugriff auf die Weboberfläche.</dd>
 
                     <dt><strong>I/O</strong> <span class="badge input">Konfiguration</span></dt>
-                    <dd>Zuweisung der GPIO-Pins, Aktiv-Pegel, Kontaktart (Schließer/Öffner), Eingangs-Namen und Digital-Twin-Symbole für IN1/IN2/IN3 sowie Alarmausgang (IN5), Blinkmodus (1 Hz), automatisches Rücksetzen des Ausgangs nach erfolgreichem Alarmversand und direkte Testfunktionen für den Ausgang (5-Sekunden-Test, Ein/Aus umschalten, Rücksetzen).</dd>
+                    <dd>Zuweisung der GPIO-Pins, Aktiv-Pegel, Kontaktart (Schließer/Öffner), Eingangs-Namen und Digital-Twin-Symbole für IN1/IN2/IN3 sowie Alarmausgang (IN5), Blinkmodus (1 Hz), automatisches Rücksetzen des Ausgangs nach erfolgreichem Alarmversand, Testfunktionen für den Ausgang (5-Sekunden-Test, Ein/Aus umschalten, Rücksetzen) sowie Konfiguration und Live-Abfrage des optionalen DS18B20-Temperatursensors.</dd>
 
                     <dt><strong>Testnachricht</strong></dt>
                     <dd>Einzel- oder Gesamttest für E-Mail, ntfy und Telegram mit wählbarem Kamerabild-Modus sowie Schnellzugriff auf Kamera-Vorschau und Ausgangs-Reset.</dd>

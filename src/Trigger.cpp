@@ -30,6 +30,7 @@ static bool lastWrittenOut = LOW;
 static std::atomic<bool> resetOutputRequested{false};
 static std::atomic<bool> testOutputRequested{false};
 static std::atomic<bool> toggleOutputRequested{false};
+static std::atomic<bool> alarmOutputRequested{false};
 static bool testPulseActive = false;
 static unsigned long testPulseStartMs = 0;
 static const unsigned long testPulseDurationMs = 5000;
@@ -102,6 +103,7 @@ void Trigger::begin(const Config &cfg) {
   resetOutputRequested.store(false);
   testOutputRequested.store(false);
   toggleOutputRequested.store(false);
+  alarmOutputRequested.store(false);
   testPulseActive = false;
   testPulseStartMs = 0;
   outputActive = (pinOut >= 0) ? (digitalRead(pinOut) == HIGH) : false;
@@ -122,6 +124,10 @@ void Trigger::testOutput() {
 
 void Trigger::toggleOutput() {
   toggleOutputRequested.store(true);
+}
+
+void Trigger::activateAlarm() {
+  alarmOutputRequested.store(true);
 }
 
 static void handleAlarmInput(int pin, bool activeHigh, bool &lastStable, bool &lastReading,
@@ -190,6 +196,12 @@ void Trigger::loop(const Config &cfg) {
       EventLog::add(EventLog::Info, "Ausgang", "Ausgang manuell %s (GPIO %d)",
                     outputActive ? "eingeschaltet" : "ausgeschaltet", pinOut);
     }
+  }
+
+  if (alarmOutputRequested.exchange(false)) {
+    testPulseActive = false;
+    outputActive = true;
+    lastBlinkTime = now;
   }
 
   if (testPulseActive && (now - testPulseStartMs) >= testPulseDurationMs) {

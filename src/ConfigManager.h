@@ -58,6 +58,16 @@ struct Config {
   bool ntp_enabled;
   String ntp_server;
   String timezone;
+
+  bool temp_enabled;
+  int temp_pin;
+  String temp_name;
+  bool temp_low_enabled;
+  float temp_low_c;
+  bool temp_high_enabled;
+  float temp_high_c;
+  float temp_hyst_c;
+  int temp_delay_s;
 };
 
 class ConfigManager {

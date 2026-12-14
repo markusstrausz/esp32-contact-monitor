@@ -129,15 +129,15 @@
                 <tr><th>Menüpunkt</th><th>Funktion</th></tr>
             </thead>
             <tbody>
-                <tr><td><strong>Status</strong></td><td>Animierter Digital Twin (Symbole &amp; Schließer-/Öffner-Schaltbild einstellbar), WLAN-Status inkl. RSSI und Sendeleistung, AP-Status, Systemzeit, freier Heap, Kamera-/Erkennungsstatus, I/O-Pegel und Warteschlangenzähler.</td></tr>
+                <tr><td><strong>Status</strong></td><td>Animierter Digital Twin (Symbole &amp; Schließer-/Öffner-Schaltbild einstellbar), WLAN-Status inkl. RSSI und Sendeleistung, AP-Status, Systemzeit, freier Heap, Kamera-/Erkennungsstatus, DS18B20-Temperatur, I/O-Pegel und Warteschlangenzähler.</td></tr>
                 <tr><td><strong>Kamera</strong></td><td>Live-Vorschau, Bilddrehung (0°, 90°, 180°, 270°) und Spiegelung sowie Personenerkennung mit 2-Frame-Bestätigung, Abklingzeit und Auslösekanälen (ESP32-S3-CAM; auf C3 als N/A markiert).</td></tr>
                 <tr><td><strong>Verlauf</strong></td><td>RAM-Ringspeicher der letzten 64 Ereignisse mit Kategoriefilter, Volltextsuche und Zeitstempeln (NTP-Ortszeit oder Laufzeit).</td></tr>
                 <tr><td><strong>WLAN</strong></td><td>Anzeigename (GUI-Titel), Hostname/AP-SSID, Router-SSID/-Passwort mit Netzwerksuche, AP-Passwort, automatische Sendeleistungsreduzierung, AP-Abschaltung sowie Datum, Uhrzeit, NTP und Zeitzone (inkl. UTC−12 bis UTC+14).</td></tr>
                 <tr><td><strong>SMTP</strong></td><td>E-Mail-Server, Port, Zugangsdaten, Empfänger, Betreff, Text und optionaler Bildanhang.</td></tr>
                 <tr><td><strong>ntfy</strong></td><td>Separates Menü für Alarm-ntfy-URL, Bildanhang und separates ntfy-Verlaufsthema.</td></tr>
-                <tr><td><strong>Telegram</strong></td><td>Separates Menü für Telegram-Aktivierung, Bildanhang, Chat-Befehle (<code>take photo</code>, <code>/foto</code>, <code>/status</code>, <code>/hilfe</code>), Bot-Token (inkl. Löschoption) und Chat-ID / <code>@Kanalname</code>.</td></tr>
+                <tr><td><strong>Telegram</strong></td><td>Separates Menü für Telegram-Aktivierung, Bildanhang, Chat-Befehle (<code>take photo</code>, <code>/foto</code>, <code>/temp</code>, <code>/status</code>, <code>/hilfe</code>), Bot-Token (inkl. Löschoption) und Chat-ID / <code>@Kanalname</code>.</td></tr>
                 <tr><td><strong>Web-Login</strong></td><td>Benutzername und Passwort für die Weboberfläche ändern.</td></tr>
-                <tr><td><strong>I/O</strong></td><td>GPIO-Pins und Aktiv-Pegel für IN1 (Rücksetzen), IN2 &amp; IN3 (mit frei einstellbarem Namen, Kontaktart Schließer/Öffner und wählbarem Status-Symbol: Tür, Fenster, Tor, Schalter, Kontakt, Bewegung, Temperatur) und Alarmausgang (IN5), Blinken (1 Hz), automatisches Rücksetzen nach Alarmversand sowie Ausgangstest (5 s / Umschalten / Rücksetzen).</td></tr>
+                <tr><td><strong>I/O</strong></td><td>GPIO-Pins und Aktiv-Pegel für IN1 (Rücksetzen), IN2 &amp; IN3 (mit frei einstellbarem Namen, Kontaktart Schließer/Öffner und wählbarem Status-Symbol: Tür, Fenster, Tor, Schalter, Kontakt, Bewegung, Temperatur, Wasser) und Alarmausgang (IN5), Blinken (1 Hz), automatisches Rücksetzen nach Alarmversand, Ausgangstest (5 s / Umschalten / Rücksetzen) sowie optionale DS18B20-Temperaturüberwachung (Frost-/Kühlalarm mit Min/Max, Hysterese, Verzögerung und Live-Abfrage).</td></tr>
                 <tr><td><strong>Testnachricht</strong></td><td>Einzel- oder Gesamttest für SMTP, ntfy und Telegram mit wählbarem Kamerabild-Modus.</td></tr>
                 <tr><td><strong>Über</strong></td><td>Projektinfos, Bibliotheken und Web-OTA-Upload (<code>firmware.bin</code>).</td></tr>
             </tbody>
@@ -164,6 +164,7 @@
             <li><code>POST /output-test</code> – Ausgangstest (<code>mode=pulse</code> für 5 s oder <code>mode=toggle</code> zum Umschalten)</li>
             <li><code>POST /set-time</code> – Gerätezeit manuell oder per Browser-Unix-Zeit setzen</li>
             <li><code>GET /camera/snapshot</code> – Aktuelles Kamerabild (JPEG, auf S3 inkl. 0°/90°/180°/270°-Drehung)</li>
+            <li><code>GET /temperature</code> – Aktueller DS18B20-Temperaturwert und Schwellwertstatus (JSON, mit <code>?refresh=1</code> Live-Messung)</li>
             <li><code>POST /ota</code> – Firmware-Update über HTTPS</li>
             <li><code>GET /restart</code> – Geräteneustart</li>
         </ul>

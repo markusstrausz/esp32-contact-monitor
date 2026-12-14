@@ -16,4 +16,5 @@ public:
   static void setWifiTxPowerLabel(const char *label);
   static void setNtpSynced(bool synced);
   static bool consumeTimeConfig(bool &ntpEnabled, String &ntpServer, String &timezone);
+  static bool consumeTempConfig(Config &dst);
 };

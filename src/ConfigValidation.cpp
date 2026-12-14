@@ -1,4 +1,5 @@
 #include "ConfigManager.h"
+#include <math.h>
 #include <string.h>
 
 static bool usablePin(int pin) {
@@ -112,12 +113,13 @@ bool ConfigManager::validate(const Config &cfg, String &error) {
     return true;
   };
   if (!validInputName(cfg.trigger_in2_name, "Eingang IN2") ||
-      !validInputName(cfg.trigger_in3_name, "Eingang IN3")) {
+      !validInputName(cfg.trigger_in3_name, "Eingang IN3") ||
+      !validInputName(cfg.temp_name, "Temperatursensor")) {
     return false;
   }
   auto validInputSymbol = [&](const String &sym, const char *label) -> bool {
     if (sym == "door" || sym == "window" || sym == "gate" || sym == "switch" ||
-        sym == "contact" || sym == "motion" || sym == "temp") {
+        sym == "contact" || sym == "motion" || sym == "temp" || sym == "water") {
       return true;
     }
     error = String(label) + ": Ungueltiges Symbol.";
@@ -194,6 +196,24 @@ bool ConfigManager::validate(const Config &cfg, String &error) {
       return false;
     }
   }
+  if (!isfinite(cfg.temp_low_c) || cfg.temp_low_c < -55.0f || cfg.temp_low_c > 125.0f ||
+      !isfinite(cfg.temp_high_c) || cfg.temp_high_c < -55.0f || cfg.temp_high_c > 125.0f) {
+    error = "Temperatur-Schwellwerte muessen zwischen -55 und +125 Grad Celsius liegen.";
+    return false;
+  }
+  if (!isfinite(cfg.temp_hyst_c) || cfg.temp_hyst_c < 0.2f || cfg.temp_hyst_c > 15.0f) {
+    error = "Temperatur-Hysterese muss zwischen 0.2 und 15.0 Grad Celsius liegen.";
+    return false;
+  }
+  if (cfg.temp_delay_s < 0 || cfg.temp_delay_s > 3600) {
+    error = "Temperatur-Verzoegerung muss zwischen 0 und 3600 Sekunden liegen.";
+    return false;
+  }
+  if (cfg.temp_low_enabled && cfg.temp_high_enabled &&
+      cfg.temp_high_c <= (cfg.temp_low_c + cfg.temp_hyst_c)) {
+    error = "Temperatur: Max-Schwelle muss ueber Min-Schwelle + Hysterese liegen.";
+    return false;
+  }
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   if (cfg.status_led_pin != 48 && !usablePin(cfg.status_led_pin)) {
     error = "Ungueltiger Status-LED-Pin.";
@@ -201,7 +221,8 @@ bool ConfigManager::validate(const Config &cfg, String &error) {
   }
   if (cfg.status_led_pin < 0 || !usablePin(cfg.trigger_set_pin) ||
       !usablePin(cfg.trigger_reset_pin) || !usablePin(cfg.trigger_in3_pin) ||
-      !usablePin(cfg.output_pin)) {
+      !usablePin(cfg.output_pin) || !usablePin(cfg.temp_pin) ||
+      (cfg.temp_enabled && cfg.temp_pin < 0)) {
     error = "I/O-Pins: -1 oder gueltige freie ESP32-S3 GPIOs (1-3, 14, 21, 38-42, 47) verwenden; Kamera-Pins (4-13, 15-18), Flash/PSRAM (26-37), USB (19-20), UART (43-44), 0 und 48 sind reserviert.";
     return false;
   }
@@ -212,13 +233,15 @@ bool ConfigManager::validate(const Config &cfg, String &error) {
   }
   if (cfg.status_led_pin < 0 || !usablePin(cfg.trigger_set_pin) ||
       !usablePin(cfg.trigger_reset_pin) || !usablePin(cfg.trigger_in3_pin) ||
-      !usablePin(cfg.output_pin)) {
+      !usablePin(cfg.output_pin) || !usablePin(cfg.temp_pin) ||
+      (cfg.temp_enabled && cfg.temp_pin < 0)) {
     error = "I/O-Pins: -1 oder GPIO 0 bis 7 bzw. 10 verwenden; GPIO 8 und 9 sind reserviert.";
     return false;
   }
 #endif
+  const int activeTempPin = cfg.temp_enabled ? cfg.temp_pin : -1;
   const int pins[] = {cfg.status_led_pin, cfg.trigger_set_pin,
-                      cfg.trigger_reset_pin, cfg.trigger_in3_pin, cfg.output_pin};
+                      cfg.trigger_reset_pin, cfg.trigger_in3_pin, cfg.output_pin, activeTempPin};
   for (size_t i = 0; i < sizeof(pins) / sizeof(pins[0]); ++i) {
     for (size_t j = i + 1; j < sizeof(pins) / sizeof(pins[0]); ++j) {
       if (pins[i] >= 0 && pins[i] == pins[j]) {

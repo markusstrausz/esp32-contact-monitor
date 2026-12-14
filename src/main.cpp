@@ -10,6 +10,7 @@
 #include "CameraManager.h"
 #include "WebUI.h"
 #include "Trigger.h"
+#include "TempSensor.h"
 #include "DebugLog.h"
 #include "EventLog.h"
 #include "WifiPower.h"
@@ -263,6 +264,7 @@ void setup() {
   CameraManager::begin(cfg.camera_vflip, cfg.camera_hmirror, cfg.camera_rotation);
   bool webReady = WebUI::begin(cfg, activeCfg);
   Trigger::begin(activeCfg);
+  TempSensor::begin(activeCfg);
 
   esp_task_wdt_init(30, true);
   esp_task_wdt_add(nullptr);
@@ -321,6 +323,10 @@ void loop() {
     Trigger::loop(activeCfg);
     checkFactoryReset();
   }
+  if (WebUI::consumeTempConfig(activeCfg)) {
+    TempSensor::applyConfig(activeCfg);
+  }
+  TempSensor::loop(activeCfg);
 
   static unsigned long lastStatusCheck = 0;
   static unsigned long lastWifiPoll = 0;
