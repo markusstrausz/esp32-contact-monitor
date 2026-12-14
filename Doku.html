@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Projektdokumentation: esp32-contact-monitor – Kontaktüberwachung</title>
+    <style>
+        :root {
+            --bg-dark: #1a1a1a;
+            --bg-card: #2b2b2b;
+            --accent: #b30000;
+            --text: #eeeeee;
+            --text-muted: #ccc;
+            --border-color: #444;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-dark);
+            color: var(--text);
+            line-height: 1.6;
+            margin: 0;
+            padding: 0;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 20px auto;
+            padding: 0 20px;
+        }
+
+        header {
+            background-color: var(--bg-card);
+            border-bottom: 3px solid var(--accent);
+            padding: 25px;
+            margin-bottom: 30px;
+            text-align: center;
+            border-radius: 0 0 8px 8px;
+        }
+
+        header h1 {
+            margin: 0;
+            color: var(--accent);
+            font-size: 2.2em;
+        }
+
+        header .subtitle {
+            font-size: 1.1em;
+            color: var(--text-muted);
+            margin-top: 5px;
+        }
+
+        section {
+            background-color: var(--bg-card);
+            padding: 25px;
+            border-radius: 8px;
+            margin-bottom: 25px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+        }
+
+        h2 {
+            margin-top: 0;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 10px;
+            color: var(--accent);
+        }
+
+        ul, ol {
+            padding-left: 20px;
+        }
+
+        li, dd {
+            margin-bottom: 10px;
+        }
+
+        dt {
+            margin-top: 12px;
+        }
+
+        code {
+            background-color: #333;
+            color: #f2a2a2;
+            padding: 3px 6px;
+            border-radius: 4px;
+            font-family: "Courier New", Courier, monospace;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 4px 10px;
+            font-size: 0.8em;
+            font-weight: bold;
+            border-radius: 12px;
+            color: white;
+        }
+
+        .badge.input { background-color: #2a9d8f; }
+        .badge.output { background-color: #e76f51; }
+        .badge.wifi { background-color: #264653; }
+        .badge.web { background-color: #f4a261; color: #111; }
+
+        footer {
+            text-align: center;
+            padding: 20px;
+            font-size: 0.9em;
+            color: #777;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <header>
+            <h1>esp32-contact-monitor – Kontaktüberwachung</h1>
+            <p class="subtitle">ESP32-S3-CAM &amp; ESP32-C3 Überwachungssystem für Tür- und Fensterkontakte mit E-Mail-, ntfy- und Telegram-Benachrichtigung</p>
+        </header>
+
+        <main>
+            <section id="overview">
+                <h2>Projektübersicht</h2>
+                <p>
+                    Dieses Projekt realisiert ein auf ESP32-S3-CAM oder ESP32-C3 SuperMini basierendes Überwachungssystem. Es reagiert auf Zustandsänderungen an zwei Hardware-Eingängen (Trigger, z. B. Tür- und Fensterkontakte) sowie optional auf eine integrierte Kamera-Personenerkennung. Bei Auslösung wird der konfigurierbare Ausgang geschaltet und parallel werden Benachrichtigungen über E-Mail (SMTP), <strong>ntfy</strong> und/oder <strong>Telegram</strong> versendet.
+                </p>
+            </section>
+
+            <section id="features">
+                <h2>Hauptmerkmale</h2>
+                <ul>
+                    <li><strong>Frei konfigurierbarer GUI-Name:</strong> In der Weboberfläche kann ein beliebiger Anzeigename festgelegt werden (Standard: <code>Kontaktüberwachung</code>). Der technische Netzwerk-/AP-Hostname (Standard: <code>esp32-contact-monitor</code>) bleibt separat einstellbar.</li>
+                    <li><strong>Kontakt-Symbolik &amp; Digital Twin:</strong> Die Weboberfläche zeigt im Status einen animierten Digital Twin, dessen Symbole für IN2 und IN3 frei wählbar sind (Tür, Fenster, Tor/Garagentor, Schalter/Taster, Kontakt/Relais, Sensor/Bewegung, Temperatur/Alarm) – ergänzt durch ein umschaltbares Schließer-/Öffner-Schaltbild.</li>
+                    <li><strong>Hardware-Trigger:</strong> Drei digitale Eingänge: <span class="badge input">IN1</span> Rücksetzen sowie <span class="badge input">IN2</span> und <span class="badge input">IN3</span> als Alarm-Eingänge mit frei einstellbarem Namen (Standard: <code>Türe</code> und <code>Fenster</code>), wählbarem Aktiv-Pegel (LOW- oder HIGH-aktiv), Kontaktart (NO/NC) und Entprellung (50 ms).</li>
+                    <li><strong>Konfigurierbarer Ausgang:</strong> Ein digitaler Ausgang <span class="badge output">OUT</span> signalisiert den aktiven Zustand als Dauerlicht oder Blinken (1 Hz) und lässt sich auf Wunsch nach erfolgreichem Alarmversand automatisch zurücksetzen.</li>
+                    <li><strong>Mehrkanal-Benachrichtigung:</strong> E-Mail (SMTP), <strong>ntfy</strong> und <strong>Telegram</strong> werden unabhängig versendet und bei Fehlern getrennt wiederholt (bis zu 3 Versuche im Abstand von 30 s, RAM-Warteschlange für 16 Alarme).</li>
+                    <li><strong>Getrennte Push-Menüs:</strong> Eigene Konfigurations-Tabs für <strong>ntfy</strong> (Alarm- und Verlaufs-Thema) und <strong>Telegram</strong> (Bot-Token, Chat-ID, Bildversand, Chat-Befehle).</li>
+                    <li><strong>Kamera &amp; Personenerkennung (ESP32-S3-CAM):</strong> Live-Vorschau, Bilddrehung (<code>0°</code>, <code>90°</code>, <code>180°</code>, <code>270°</code>) und Spiegelung, Fotoanhänge für alle Kanäle, 2-Frame-Bestätigung, Abklingzeit und frei wählbare Auslösekanäle.</li>
+                    <li><strong>Uhrzeit, NTP &amp; Zeitzonen:</strong> Manuelle Zeitstellung (inkl. Übernahme der Browser-Zeit), NTP-Synchronisation und wählbare Zeitzone inkl. <code>UTC-12</code> bis <code>UTC+14</code>.</li>
+                    <li><strong>Adaptive WLAN-Sendeleistung:</strong> Bei hoher und stabiler WLAN-Signalstärke (RSSI) wird die Sendeleistung automatisch mit Hysterese reduziert, um Strom zu sparen und Wärmeentwicklung zu minimieren.</li>
+                    <li><strong>Dual-WLAN-Modus, HTTPS &amp; Modularität:</strong> Gleichzeitiger AP+STA-Betrieb (optional mit automatischer AP-Abschaltung bei WLAN-Verbindung), HTTPS mit persistentem ECDSA-Zertifikat, Web-OTA-Update und modulare Web-Architektur (<code>WebUI</code>, <code>WebCert</code>, <code>WebHttp</code>, <code>WebTemplates</code>, <code>WebWorkers</code>).</li>
+                    <li><strong>Automatisierte Tests &amp; CI:</strong> Lokale Runner (<code>scripts/test.ps1</code>, <code>scripts/test.sh</code>) und GitHub Actions (<code>.github/workflows/ci.yml</code>) für C++-Unit-Tests, JS/HTML-UI-Prüfung und beide PlatformIO-Builds.</li>
+                    <li><strong>Konfigurations-Management:</strong> Doppelte Speicherung in LittleFS (<code>/config.json</code> und <code>/config.xml</code>).</li>
+                </ul>
+            </section>
+
+            <section id="hardware">
+                <h2>Hardware &amp; Anschlüsse</h2>
+                <h3>ESP32-S3-CAM (<code>esp32s3_n16r8</code>)</h3>
+                <ul>
+                    <li><strong>IN1 (Rücksetzen):</strong> Standardmäßig <code>GPIO 1</code>.</li>
+                    <li><strong>IN2 (Alarm, Name einstellbar):</strong> Standardmäßig <code>GPIO 2</code> (Standardname: <code>Türe</code>).</li>
+                    <li><strong>IN3 (Alarm, Name einstellbar):</strong> Standardmäßig <code>GPIO 3</code> (Standardname: <code>Fenster</code>).</li>
+                    <li><strong>Alarmausgang (IN5 / OUT):</strong> Standardmäßig <code>GPIO 14</code>.</li>
+                    <li><strong>Status-LED (NeoPixel):</strong> <code>GPIO 48</code> (reserviert).</li>
+                    <li><strong>Werksreset:</strong> BOOT-Taste (<code>GPIO 0</code>) länger als 3 Sekunden gedrückt halten.</li>
+                    <li><strong>Erlaubte freie GPIOs:</strong> <code>1–3, 14, 21, 38–42, 47</code> (Kamera belegt <code>4–13, 15–18</code>).</li>
+                </ul>
+                <h3>ESP32-C3 SuperMini (<code>esp32c3_supermini</code>)</h3>
+                <ul>
+                    <li><strong>IN1 (Rücksetzen):</strong> Standardmäßig <code>GPIO 1</code>.</li>
+                    <li><strong>IN2 (Alarm, Name einstellbar):</strong> Standardmäßig <code>GPIO 2</code> (Standardname: <code>Türe</code>).</li>
+                    <li><strong>IN3 (Alarm, Name einstellbar):</strong> Standardmäßig <code>GPIO 3</code> (Standardname: <code>Fenster</code>).</li>
+                    <li><strong>Alarmausgang (IN5 / OUT):</strong> Standardmäßig <code>GPIO 5</code>.</li>
+                    <li><strong>Status-LED:</strong> <code>GPIO 8</code> (reserviert).</li>
+                    <li><strong>Werksreset:</strong> BOOT-Taste (<code>GPIO 9</code>) länger als 3 Sekunden gedrückt halten.</li>
+                    <li><strong>Erlaubte freie GPIOs:</strong> <code>0–7, 10</code>.</li>
+                </ul>
+            </section>
+
+            <section id="wifi-power">
+                <h2>Adaptive WLAN-Sendeleistung (Stromsparmodus)</h2>
+                <p>
+                    Ist im Tab <strong>WLAN</strong> die Option <em>WLAN-Sendeleistung bei starkem Signal automatisch reduzieren</em> aktiviert (Standard: aktiv), misst das Gerät bei bestehender WLAN-Verbindung (mindestens 10 Sekunden stabil und ohne aktive AP-Clients) den geglätteten RSSI-Wert und passt die Sendeleistung mit 4 dB Hysterese und mindestens 15 Sekunden Abstand zwischen Schritten an:
+                </p>
+                <ul>
+                    <li><strong>ESP32-S3:</strong> <code>19.5 dBm</code> (&lt; −72 dBm) &rarr; <code>13.0 dBm</code> (−72 bis −61 dBm) &rarr; <code>8.5 dBm</code> (−60 bis −51 dBm) &rarr; <code>5.0 dBm</code> (&ge; −50 dBm)</li>
+                    <li><strong>ESP32-C3:</strong> <code>8.5 dBm</code> (&lt; −72 dBm) &rarr; <code>7.0 dBm</code> (−72 bis −61 dBm) &rarr; <code>5.0 dBm</code> (−60 bis −51 dBm) &rarr; <code>2.0 dBm</code> (&ge; −50 dBm)</li>
+                </ul>
+                <p>Bei Verbindungsabbruch oder sobald sich ein Gerät am Access Point anmeldet, wird sofort wieder auf die jeweilige Maximalstufe geschaltet.</p>
+            </section>
+
+            <section id="web-interface">
+                <h2>Web-Oberfläche</h2>
+                <p>
+                    Die Weboberfläche ist über HTTPS unter der IP-Adresse des Geräts oder über <code>https://192.168.4.1</code> im Access-Point-Modus erreichbar (HTTP auf Port 80 leitet GET/HEAD-Anfragen auf HTTPS um).
+                </p>
+                <h3>Funktionsbereiche (Tabs)</h3>
+                <dl>
+                    <dt><strong>Status</strong></dt>
+                    <dd>Zeigt den animierten Digital Twin (frei wählbare Symbole &amp; NO/NC-Anzeige), WLAN-Verbindung, Signalstärke (RSSI), aktuelle Sendeleistung, AP-Status, Systemzeit, freien Heap, Kamera- und Erkennungsstatus, I/O-Pegel sowie die Zähler der Alarm- und Verlaufswarteschlangen.</dd>
+
+                    <dt><strong>Kamera</strong></dt>
+                    <dd>Live-Vorschau, Bilddrehung (<code>0°</code>/<code>90°</code>/<code>180°</code>/<code>270°</code>, vertikal drehen / horizontal spiegeln) und Personenerkennung mit 2-Frame-Bestätigung, Abklingzeit (5–3600 s) und Auslösekanälen (ESP32-S3-CAM; auf C3 mit Hinweis „N/A“).</dd>
+
+                    <dt><strong>Verlauf</strong> <span class="badge web">Protokoll</span></dt>
+                    <dd>Ringspeicher mit den letzten 64 Ereignissen im RAM (neueste zuerst) mit Kategoriefilter und Volltextsuche. Uhrzeit in Ortszeit nach NTP-/manueller Einstellung, davor Laufzeit seit Start.</dd>
+
+                    <dt><strong>WLAN</strong> <span class="badge wifi">Konfiguration</span></dt>
+                    <dd>Konfiguration des frei wählbaren <strong>Anzeigenamens (GUI-Titel)</strong> (Standard: <code>Kontaktüberwachung</code>), des Hostnamens/AP-Namens (Standard: <code>esp32-contact-monitor</code>), der WLAN-Zugangsdaten (mit Netzwerksuche), des AP-Passworts, der Sendeleistungsreduzierung, der automatischen AP-Abschaltung sowie von Datum, Uhrzeit, NTP und Zeitzone (inkl. <code>UTC+</code>/<code>UTC−</code>).</dd>
+
+                    <dt><strong>SMTP</strong> <span class="badge web">Konfiguration</span></dt>
+                    <dd>SMTP-Host, Port, Absender, Passwort, Empfängerliste, Betreff, Nachrichtentext und optionaler Kamerabild-Anhang.</dd>
+
+                    <dt><strong>ntfy</strong> <span class="badge web">Push</span></dt>
+                    <dd>Separates Menü für die Alarm-ntfy-Adresse, optionalen Bildanhang sowie ein separates ntfy-Thema für neue Verlaufseinträge (8-Einträge-RAM-Warteschlange).</dd>
+
+                    <dt><strong>Telegram</strong> <span class="badge web">Push</span></dt>
+                    <dd>Separates Menü zur Aktivierung von Telegram, Bildanhang (<code>sendPhoto</code>), Chat-Befehlen (<code>take photo</code>, <code>/foto</code>, <code>/status</code>, <code>/hilfe</code>), Bot-Token (inkl. Löschoption) und Chat-ID bzw. <code>@Kanalname</code>. Verlaufseinträge werden ebenfalls über eine 8-Einträge-Warteschlange weitergeleitet.</dd>
+
+                    <dt><strong>Web-Login</strong> <span class="badge web">Konfiguration</span></dt>
+                    <dd>Ändern des Benutzernamens und Passworts für den Zugriff auf die Weboberfläche.</dd>
+
+                    <dt><strong>I/O</strong> <span class="badge input">Konfiguration</span></dt>
+                    <dd>Zuweisung der GPIO-Pins, Aktiv-Pegel, Kontaktart (Schließer/Öffner), Eingangs-Namen und Digital-Twin-Symbole für IN1/IN2/IN3 sowie Alarmausgang (IN5), Blinkmodus (1 Hz), automatisches Rücksetzen des Ausgangs nach erfolgreichem Alarmversand und direkte Testfunktionen für den Ausgang (5-Sekunden-Test, Ein/Aus umschalten, Rücksetzen).</dd>
+
+                    <dt><strong>Testnachricht</strong></dt>
+                    <dd>Einzel- oder Gesamttest für E-Mail, ntfy und Telegram mit wählbarem Kamerabild-Modus sowie Schnellzugriff auf Kamera-Vorschau und Ausgangs-Reset.</dd>
+
+                    <dt><strong>Über</strong></dt>
+                    <dd>Projektinformationen, verwendete Bibliotheken und direktes Firmware-Update per <strong>Web-OTA</strong> (<code>firmware.bin</code>).</dd>
+
+                    <dt><strong>Rücksetzen / Neustart / Logout</strong></dt>
+                    <dd>Manuelles Zurücksetzen des Ausgangs, Geräteneustart oder Abmeldung der Web-Sitzung.</dd>
+                </dl>
+            </section>
+
+            <section id="setup">
+                <h2>Erstmalige Inbetriebnahme</h2>
+                <ol>
+                    <li>Mit dem WLAN-Access-Point verbinden (Standard-SSID: <code>esp32-contact-monitor</code>, Standardpasswort: <code>12345678</code>).</li>
+                    <li>Im Browser <code>https://192.168.4.1</code> aufrufen und das selbstsignierte ECDSA-Zertifikat bestätigen.</li>
+                    <li>Mit Benutzer <code>admin</code> und Standardpasswort <code>feuerwehr123</code> anmelden und sofort ein eigenes Passwort (8–128 Zeichen) festlegen.</li>
+                    <li>Im Tab <strong>WLAN</strong> den gewünschten Anzeigenamen (Standard: <code>Kontaktüberwachung</code>), die lokalen WLAN-Zugangsdaten sowie ein sicheres AP-Passwort speichern.</li>
+                    <li>Anschließend SMTP, <strong>ntfy</strong>, <strong>Telegram</strong>, I/O und optional Kamera/Personenerkennung konfigurieren.</li>
+                </ol>
+            </section>
+        </main>
+
+        <footer>
+            <p>esp32-contact-monitor – Kontaktüberwachung &bull; Dokumentation aktuell zum Quellcode</p>
+        </footer>
+    </div>
+
+</body>
+</html>
